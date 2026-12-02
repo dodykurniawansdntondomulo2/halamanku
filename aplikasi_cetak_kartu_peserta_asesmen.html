@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Generator & Cetak Kartu Peserta Asesmen</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (xlsx) untuk Export & Import Excel -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter untuk UI & Times New Roman / Tinos untuk Kartu -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Tinos:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Font khusus untuk kartu ujian agar otentik seperti contoh */
+    .card-font {
+      font-family: 'Times New Roman', 'Tinos', Times, serif;
+    }
+
+    /* DIMENSI STANDAR KTP / ID CARD CR-80: 85.6 mm x 53.98 mm */
+    .exam-card-ktp {
+      width: 85.6mm;
+      height: 53.98mm;
+      border: 1px solid #000000;
+      padding: 1.5px;
+      background: #ffffff;
+      color: #000000;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .exam-card-header-box {
+      border: 1px solid #000000;
+      margin-bottom: 1.5px;
+      padding: 1.1mm 1.8mm;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.5mm;
+      min-height: 13.8mm;
+      box-sizing: border-box;
+    }
+
+    .exam-card-body-box {
+      border: 1px solid #000000;
+      padding: 1.2mm 2.2mm 1.1mm 2.2mm;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-sizing: border-box;
+    }
+
+    /* Garis bantu potong (Cut Guides) di sekeliling slot kartu KTP */
+    .cut-guide-wrapper {
+      padding: 1mm;
+      border: 0.4pt dashed #94a3b8;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .no-cut-guide-wrapper {
+      padding: 1mm;
+      border: 0.4pt dashed transparent;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Hover interaktif pada slot logo di preview (hilang saat cetak) */
+    .logo-slot-interactive {
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    .logo-slot-interactive:hover {
+      background-color: rgba(59, 130, 246, 0.14);
+      outline: 1.5px dashed #2563eb;
+      outline-offset: 1px;
+    }
+
+    /* Kertas Preview di Layar */
+    .print-sheet {
+      background: #ffffff;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      margin: 0 auto 24px auto;
+      padding: 6mm 7mm;
+      box-sizing: border-box;
+    }
+
+    .sheet-a4 {
+      width: 210mm;
+      min-height: 297mm;
+    }
+
+    .sheet-f4 {
+      width: 215mm;
+      min-height: 330mm;
+    }
+
+    /* Custom Scrollbar untuk Panel Kontrol */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* PENGATURAN MODE CETAK (PRINT) */
+    @media print {
+      @page {
+        margin: 6mm 7mm;
+      }
+
+      body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      /* Sembunyikan seluruh elemen UI kontrol */
+      .no-print {
+        display: none !important;
+      }
+
+      /* Reset kontainer preview agar mengalir penuh sesuai ukuran kertas */
+      #main-layout {
+        display: block !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+
+      #preview-container {
+        width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+      }
+
+      .print-sheet {
+        width: 100% !important;
+        min-height: auto !important;
+        box-shadow: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        page-break-after: always;
+        break-after: page;
+      }
+
+      .print-sheet:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      /* Pastikan ukuran kartu tetap presisi 85.6mm x 53.98mm saat dicetak */
+      .exam-card-ktp {
+        width: 85.6mm !important;
+        height: 53.98mm !important;
+      }
+
+      /* Sembunyikan placeholder logo kosong saat dicetak */
+      .logo-empty-placeholder {
+        display: none !important;
+      }
+
+      .logo-slot-interactive:hover {
+        background-color: transparent !important;
+        outline: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Navbar (Hidden on Print) -->
+  <header class="no-print bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Cetak Kartu Peserta Asesmen</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Ukuran KTP (85,6 × 53,98 mm)
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">Generator Kartu Sumatif Akhir Semester / Jenjang &bull; Presisi Standar ID Card / CR-80</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="badge-total-peserta" class="hidden md:inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+          0 Peserta
+        </span>
+        <button onclick="downloadExcelTemplate()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition cursor-pointer">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span class="hidden sm:inline">Template Excel</span>
+          <span class="sm:hidden">Template</span>
+        </button>
+        <button onclick="window.print()" class="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition cursor-pointer">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+          </svg>
+          <span>Cetak Kartu</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div id="main-layout" class="flex flex-col lg:flex-row lg:h-[calc(100vh-4rem)] overflow-hidden">
+
+    <!-- LEFT SIDEBAR: PANEL PENGATURAN & DATA (Hidden on Print) -->
+    <aside class="no-print w-full lg:w-[430px] xl:w-[460px] bg-white border-r border-slate-200 flex flex-col lg:h-full shrink-0 z-20">
+      <!-- Navigation Tabs -->
+      <div class="grid grid-cols-3 border-b border-slate-200 bg-slate-50/80 p-1.5 gap-1">
+        <button onclick="switchTab('tab-kop')" id="btn-tab-kop" class="tab-btn active-tab py-2 px-2 text-xs font-semibold rounded-lg bg-white text-blue-600 shadow-sm border border-slate-200/80 transition cursor-pointer">
+          1. Kop & TTD
+        </button>
+        <button onclick="switchTab('tab-logo')" id="btn-tab-logo" class="tab-btn py-2 px-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/60 transition cursor-pointer">
+          2. Logo Kiri/Kanan
+        </button>
+        <button onclick="switchTab('tab-data')" id="btn-tab-data" class="tab-btn py-2 px-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/60 transition cursor-pointer">
+          3. Data & Excel
+        </button>
+      </div>
+
+      <!-- Tab Contents Container -->
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-5">
+
+        <!-- TAB 1: KOP SURAT, TANDA TANGAN & LAYOUT CETAK -->
+        <div id="tab-kop" class="tab-panel space-y-5">
+          <!-- Pengaturan Tata Letak Cetak -->
+          <div class="bg-blue-50/60 border border-blue-100 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-blue-800 flex items-center gap-1.5">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />
+                </svg>
+                Ukuran Kertas & Tata Letak KTP
+              </h2>
+              <span class="text-[10px] font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200">85,6 × 53,98 mm</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Ukuran Kertas</label>
+                <select id="paper-size" onchange="onPaperSizeChange()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none">
+                  <option value="a4" selected>A4 (210 × 297 mm)</option>
+                  <option value="f4">F4 / Folio (215 × 330 mm)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Kartu per Halaman</label>
+                <select id="cards-per-page" onchange="updateSettings()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none">
+                  <option value="8" selected>8 Kartu KTP (2 × 4)</option>
+                  <option value="10">10 Kartu KTP (2 × 5 F4)</option>
+                  <option value="6">6 Kartu KTP (2 × 3)</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <label for="toggle-cut-guides" class="text-xs font-medium text-slate-700 cursor-pointer select-none">
+                Tampilkan garis bantu potong (putus-putus)
+              </label>
+              <input type="checkbox" id="toggle-cut-guides" checked onchange="updateSettings()" class="w-4 h-4 accent-blue-600 rounded cursor-pointer" />
+            </div>
+          </div>
+
+          <!-- Form Kop Kartu -->
+          <div class="space-y-3">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Teks Kop / Header Kartu</h2>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Baris 1 (Judul Kartu)</label>
+              <input type="text" id="kop-line1" value="" placeholder="Contoh: KARTU PESERTA ASESMEN SUMATIF AKHIR JENJANG" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Baris 2 (Tingkat / Penyelenggara)</label>
+              <input type="text" id="kop-line2" value="" placeholder="Contoh: TINGKAT SATUAN PENDIDIKAN" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Baris 3 (Nama Sekolah)</label>
+              <input type="text" id="kop-line3" value="" placeholder="Contoh: SD NEGERI TONDOMULO II" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Baris 4 (Tahun Pelajaran / Semester)</label>
+              <input type="text" id="kop-line4" value="" placeholder="Contoh: TAHUN PELAJARAN 2025/2026" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <hr class="border-slate-200" />
+
+          <!-- Form Tanda Tangan -->
+          <div class="space-y-3">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Pengesahan & Tanda Tangan</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Tempat & Tanggal Cetak</label>
+                <input type="text" id="ttd-date" value="" placeholder="Contoh: Tondomulo, 10 Mei 2026" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Jabatan Penandatangan</label>
+                <input type="text" id="ttd-role" value="" placeholder="Contoh: Kepala Sekolah Penyelenggara" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Nama Kepala Sekolah (Otomatis Garis Bawah)</label>
+              <input type="text" id="ttd-name" value="NAMA KS, S.Pd." placeholder="Contoh: NAMA KS, S.Pd." oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">NIP Kepala Sekolah</label>
+              <input type="text" id="ttd-nip" value="NIP. 1993XXXXXXXXXXXXX" placeholder="Contoh: NIP. 1993XXXXXXXXXXXXX" oninput="updateSettings()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none" />
+            </div>
+
+            <!-- Opsional Upload TTD / Stempel Digital -->
+            <div class="pt-1">
+              <label class="block text-xs font-medium text-slate-700 mb-1.5">Scan Tanda Tangan / Stempel (Proporsi Pas Blok TTD)</label>
+              <div class="flex items-center gap-2">
+                <label class="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer transition">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  <span>Upload Gambar TTD/Stempel</span>
+                  <input type="file" accept="image/*" onchange="handleSignatureUpload(event)" class="hidden" />
+                </label>
+                <button type="button" onclick="clearSignature()" id="btn-clear-ttd" class="hidden px-3 py-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 text-xs font-semibold transition cursor-pointer">
+                  Hapus
+                </button>
+              </div>
+              <div id="ttd-scale-control" class="hidden mt-2.5 bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+                <div class="flex justify-between items-center">
+                  <label class="text-[11px] font-semibold text-slate-600">Tinggi Gambar TTD/Stempel</label>
+                  <span id="ttd-size-label" class="text-[11px] font-bold text-blue-600">11.5 mm</span>
+                </div>
+                <input type="range" id="ttd-size-slider" min="7" max="15" step="0.5" value="11.5" oninput="updateSignatureSize(this.value)" class="w-full accent-blue-600 cursor-pointer" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: LOGO KIRI & KANAN -->
+        <div id="tab-logo" class="tab-panel hidden space-y-5">
+          <div class="bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-800 flex items-start gap-2.5">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <p>Anda juga dapat <strong>mengklik langsung kotak logo kiri atau kanan pada preview kartu</strong> untuk mengganti atau mengupload logo dengan cepat.</p>
+          </div>
+
+          <!-- Ukuran Logo Slider -->
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
+            <div class="flex justify-between items-center">
+              <label class="text-xs font-semibold text-slate-700">Ukuran Tinggi Logo (Proporsi KTP)</label>
+              <span id="logo-size-label" class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">12.5 mm</span>
+            </div>
+            <input type="range" id="logo-size-slider" min="9" max="15.5" step="0.5" value="12.5" oninput="updateLogoSize(this.value)" class="w-full accent-blue-600 cursor-pointer" />
+          </div>
+
+          <!-- Pengaturan Logo Kiri -->
+          <div class="border border-slate-200 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Logo Kiri (Utama)</h3>
+              <button onclick="setLogo('left', '')" class="text-xs font-medium text-red-600 hover:underline cursor-pointer">Kosongkan</button>
+            </div>
+            <div class="flex items-center gap-3">
+              <div id="preview-box-left" class="w-16 h-16 rounded-xl border border-slate-300 bg-slate-50 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+                <!-- Diisi via JS -->
+              </div>
+              <div class="flex-1 space-y-2">
+                <label class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition shadow-sm">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                  </svg>
+                  <span>Upload Logo Kiri</span>
+                  <input type="file" id="input-upload-left" accept="image/*" onchange="handleLogoUpload(event, 'left')" class="hidden" />
+                </label>
+                <p class="text-[11px] text-slate-500">Format: PNG, JPG, SVG (Transparan lebih baik)</p>
+              </div>
+            </div>
+            <div>
+              <p class="text-[11px] font-semibold text-slate-600 mb-2">Atau Pilih Template Logo Kiri:</p>
+              <div id="templates-left" class="grid grid-cols-4 gap-2">
+                <!-- Diisi via JS -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Pengaturan Logo Kanan -->
+          <div class="border border-slate-200 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Logo Kanan (Opsional)</h3>
+              <button onclick="setLogo('right', '')" class="text-xs font-medium text-red-600 hover:underline cursor-pointer">Kosongkan</button>
+            </div>
+            <div class="flex items-center gap-3">
+              <div id="preview-box-right" class="w-16 h-16 rounded-xl border border-slate-300 bg-slate-50 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+                <!-- Diisi via JS -->
+              </div>
+              <div class="flex-1 space-y-2">
+                <label class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold cursor-pointer transition shadow-sm">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                  </svg>
+                  <span>Upload Logo Kanan</span>
+                  <input type="file" id="input-upload-right" accept="image/*" onchange="handleLogoUpload(event, 'right')" class="hidden" />
+                </label>
+                <p class="text-[11px] text-slate-500">Jika kosong, area kanan otomatis bersih saat dicetak.</p>
+              </div>
+            </div>
+            <div>
+              <p class="text-[11px] font-semibold text-slate-600 mb-2">Atau Pilih Template Logo Kanan:</p>
+              <div id="templates-right" class="grid grid-cols-4 gap-2">
+                <!-- Diisi via JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: DATA PESERTA & EXCEL -->
+        <div id="tab-data" class="tab-panel hidden space-y-5">
+          <!-- Import / Export Excel Box -->
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-900">Import & Export Excel</h2>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">.XLSX / .XLS / .CSV</span>
+            </div>
+            <p class="text-xs text-emerald-800 leading-relaxed">
+              Unduh template Excel terlebih dahulu, isi data siswa, lalu unggah kembali untuk membuat seluruh kartu secara otomatis.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button onclick="downloadExcelTemplate()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white hover:bg-emerald-100/60 text-emerald-800 border border-emerald-300 text-xs font-semibold transition cursor-pointer shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                <span>Download Template</span>
+              </button>
+
+              <label class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                <span>Upload File Excel</span>
+                <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv" onchange="handleExcelUpload(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Form Tambah Peserta Manual -->
+          <div class="border border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50/50">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Tambah Peserta Manual</h3>
+            <div class="space-y-2.5">
+              <div class="grid grid-cols-3 gap-2">
+                <div class="col-span-2">
+                  <input type="text" id="new-no-peserta" placeholder="No. Peserta (contoh: 3126757592)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+                </div>
+                <div>
+                  <input type="text" id="new-kelas" placeholder="Kelas (VI / 6A)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+                </div>
+              </div>
+              <div>
+                <input type="text" id="new-nama" placeholder="Nama Lengkap Siswa" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+              </div>
+              <div>
+                <input type="text" id="new-ttl" placeholder="Tmp & Tanggal Lahir (contoh: Bojonegoro, 8 Oktober 2012)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+              </div>
+              <button onclick="addParticipant()" class="w-full py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer shadow-sm">
+                + Tambah ke Daftar Kartu
+              </button>
+            </div>
+          </div>
+
+          <!-- Daftar Peserta Terdaftar -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600">Daftar Peserta (<span id="list-count">0</span>)</h3>
+              <button onclick="clearAllParticipants()" class="text-xs font-medium text-red-600 hover:underline cursor-pointer">Hapus Semua</button>
+            </div>
+            <div id="participants-list-container" class="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+              <!-- Daftar siswa dirender via JS -->
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Footer Kredit Pembuat (Hidden on Print) -->
+      <div class="p-3.5 border-t border-slate-200 bg-slate-50/90 text-center shrink-0">
+        <p class="text-[11px] font-medium text-slate-500">Dibuat oleh:</p>
+        <p class="text-xs font-bold text-slate-800 mt-0.5">Dody Kurniawan, S.Pd.</p>
+        <p class="text-[11px] text-slate-600">Guru Kelas pada SD Negeri Tondomulo II Kedungadem</p>
+      </div>
+    </aside>
+
+    <!-- RIGHT AREA: LIVE PREVIEW HALAMAN CETAK -->
+    <main id="preview-container" class="flex-1 bg-slate-200/80 overflow-y-auto p-4 sm:p-8">
+      <!-- Info Bar Preview (Hidden on Print) -->
+      <div class="no-print max-w-[215mm] mx-auto mb-4 flex flex-wrap items-center justify-between gap-2 bg-white/95 backdrop-blur border border-slate-300/80 px-4 py-2.5 rounded-2xl shadow-sm">
+        <div class="flex items-center gap-2 text-xs text-slate-600">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span><strong>Ukuran KTP (85,6 × 53,98 mm)</strong> &bull; Pastikan skala cetak browser <strong>100% (Actual Size)</strong>.</span>
+        </div>
+        <div class="text-xs font-semibold text-slate-700" id="page-summary-info">
+          Total: 1 Halaman
+        </div>
+      </div>
+
+      <!-- Tempat Halaman Kertas & Kartu Dirender -->
+      <div id="print-pages-wrapper"></div>
+
+      <!-- Kredit Pembuat di Bawah Area Preview (Hidden on Print) -->
+      <div class="no-print max-w-[215mm] mx-auto mt-2 mb-6 text-center text-xs text-slate-500">
+        Aplikasi Cetak Kartu Peserta Asesmen &bull; Dibuat oleh <strong class="text-slate-700">Dody Kurniawan, S.Pd.</strong> &mdash; Guru Kelas pada SD Negeri Tondomulo II Kedungadem
+      </div>
+    </main>
+
+  </div>
+
+  <!-- MODAL PILIH / UPLOAD LOGO (Saat Logo di Kartu Diklik) -->
+  <div id="logo-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 id="logo-modal-title" class="text-sm font-bold text-slate-900">Pilih atau Upload Logo</h3>
+        <button onclick="closeLogoModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <label class="w-full flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-700 cursor-pointer transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span class="text-xs font-bold">Klik untuk Upload File Gambar Logo</span>
+          <span class="text-[11px] text-blue-600/80">Mendukung PNG, JPG, SVG, WEBP</span>
+          <input type="file" accept="image/*" onchange="handleModalLogoUpload(event)" class="hidden" />
+        </label>
+
+        <div>
+          <p class="text-xs font-semibold text-slate-700 mb-2">Atau Pilih Template Bawaan:</p>
+          <div id="modal-templates-grid" class="grid grid-cols-4 gap-2.5">
+            <!-- Diisi via JS -->
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+        <button onclick="removeModalLogo()" class="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold cursor-pointer transition">
+          Kosongkan Logo Ini
+        </button>
+        <button onclick="closeLogoModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold cursor-pointer transition">
+          Selesai
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EDIT PESERTA -->
+  <div id="edit-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-sm font-bold text-slate-900">Edit Data Peserta</h3>
+        <button onclick="closeEditModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="space-y-3">
+        <input type="hidden" id="edit-index" />
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="col-span-2">
+            <label class="block text-xs font-medium text-slate-700 mb-1">No. Peserta</label>
+            <input type="text" id="edit-no-peserta" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Kelas</label>
+            <input type="text" id="edit-kelas" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap</label>
+          <input type="text" id="edit-nama" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Tmp & Tanggal Lahir</label>
+          <input type="text" id="edit-ttl" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button onclick="closeEditModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer">Batal</button>
+        <button onclick="saveEditParticipant()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">Simpan Perubahan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. TEMPLATE LOGO SVG BAWAAN (Monokrom & Berwarna)
+    // =========================================================================
+    const LOGO_TEMPLATES = [
+      {
+        id: 'tut-wuri-bw',
+        name: 'Tut Wuri (Hitam Putih)',
+        svg: `<svg viewBox="0 0 120 130" xmlns="http://www.w3.org/2000/svg" class="w-full h-full object-contain">
+          <polygon points="60,6 108,34 108,92 60,120 12,92 12,34" fill="#ffffff" stroke="#111111" stroke-width="4"/>
+          <polygon points="60,13 101,37 101,89 60,113 19,89 19,37" fill="none" stroke="#111111" stroke-width="1.5"/>
+          <path d="M35,84 Q60,94 85,84 L80,74 Q60,82 40,74 Z" fill="#222222"/>
+          <path d="M56,28 L64,28 L67,72 L53,72 Z" fill="#111111"/>
+          <path d="M60,17 C54,23 55,29 60,31 C65,29 66,23 60,17 Z" fill="#111111"/>
+          <path d="M34,46 Q46,42 52,58 Q40,58 34,46 Z" fill="#333333"/>
+          <path d="M86,46 Q74,42 68,58 Q80,58 86,46 Z" fill="#333333"/>
+          <path d="M24,104 Q60,92 96,104 L91,113 Q60,102 29,113 Z" fill="#111111"/>
+          <text x="60" y="107" font-size="6.5" font-family="serif" font-weight="bold" fill="#ffffff" text-anchor="middle">TUT WURI HANDAYANI</text>
+        </svg>`
+      },
+      {
+        id: 'tut-wuri-color',
+        name: 'Tut Wuri (Berwarna)',
+        svg: `<svg viewBox="0 0 120 130" xmlns="http://www.w3.org/2000/svg" class="w-full h-full object-contain">
+          <polygon points="60,6 108,34 108,92 60,120 12,92 12,34" fill="#1d4ed8" stroke="#0f172a" stroke-width="3.5"/>
+          <polygon points="60,13 101,37 101,89 60,113 19,89 19,37" fill="none" stroke="#facc15" stroke-width="2"/>
+          <path d="M35,84 Q60,94 85,84 L80,74 Q60,82 40,74 Z" fill="#ffffff"/>
+          <path d="M56,28 L64,28 L67,72 L53,72 Z" fill="#facc15"/>
+          <path d="M60,17 C54,23 55,29 60,31 C65,29 66,23 60,17 Z" fill="#ef4444"/>
+          <path d="M34,46 Q46,42 52,58 Q40,58 34,46 Z" fill="#93c5fd"/>
+          <path d="M86,46 Q74,42 68,58 Q80,58 86,46 Z" fill="#93c5fd"/>
+          <path d="M24,104 Q60,92 96,104 L91,113 Q60,102 29,113 Z" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+          <text x="60" y="107" font-size="6.5" font-family="serif" font-weight="bold" fill="#0f172a" text-anchor="middle">TUT WURI HANDAYANI</text>
+        </svg>`
+      },
+      {
+        id: 'perisai-pemkab',
+        name: 'Perisai Daerah',
+        svg: `<svg viewBox="0 0 120 130" xmlns="http://www.w3.org/2000/svg" class="w-full h-full object-contain">
+          <path d="M20,14 L100,14 L100,66 C100,96 60,118 60,118 C60,118 20,96 20,66 Z" fill="#ffffff" stroke="#111111" stroke-width="4"/>
+          <path d="M27,21 L93,21 L93,64 C93,89 60,109 60,109 C60,109 27,89 27,64 Z" fill="none" stroke="#111111" stroke-width="1.5"/>
+          <polygon points="60,28 64,38 75,38 66,45 69,55 60,49 51,55 54,45 45,38 56,38" fill="#111111"/>
+          <path d="M36,74 Q60,62 84,74 L84,84 Q60,72 36,84 Z" fill="#333333"/>
+          <circle cx="60" cy="63" r="6" fill="none" stroke="#111111" stroke-width="2"/>
+        </svg>`
+      },
+      {
+        id: 'logo-sekolah',
+        name: 'Logo Sekolah / Buku',
+        svg: `<svg viewBox="0 0 120 130" xmlns="http://www.w3.org/2000/svg" class="w-full h-full object-contain">
+          <circle cx="60" cy="65" r="52" fill="#ffffff" stroke="#111111" stroke-width="4"/>
+          <circle cx="60" cy="65" r="45" fill="none" stroke="#111111" stroke-width="1.5" stroke-dasharray="3,2"/>
+          <path d="M32,54 L60,64 L88,54 L88,82 L60,92 L32,82 Z" fill="none" stroke="#111111" stroke-width="3"/>
+          <line x1="60" y1="64" x2="60" y2="92" stroke="#111111" stroke-width="2.5"/>
+          <polygon points="60,26 63,34 72,34 65,39 67,47 60,42 53,47 55,39 48,34 57,34" fill="#111111"/>
+        </svg>`
+      }
+    ];
+
+    // =========================================================================
+    // 2. STATE APLIKASI
+    // =========================================================================
+    const state = {
+      paperSize: 'a4',
+      cardsPerPage: 8,
+      showCutGuides: true,
+      kopLine1: '',
+      kopLine2: '',
+      kopLine3: '',
+      kopLine4: '',
+      ttdDate: '',
+      ttdRole: '',
+      ttdName: 'NAMA KS, S.Pd.',
+      ttdNip: 'NIP. 1993XXXXXXXXXXXXX',
+      ttdImage: '',
+      ttdSize: 10.5, // tinggi gambar TTD/stempel dalam mm agar pas dengan tinggi blok baris tempat/tanggal sampai NIP KS
+      logoSize: 11.5, // dalam milimeter (mm) agar proporsional di kartu KTP 85.6 x 53.98 mm
+      logoLeft: '',
+      logoRight: '',
+      activeModalSide: 'left',
+      participants: []
+    };
+
+    // =========================================================================
+    // 3. HELPER & NOTIFIKASI
+    // =========================================================================
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error'
+        ? 'bg-red-600 text-white'
+        : type === 'info'
+          ? 'bg-slate-800 text-white'
+          : 'bg-emerald-600 text-white';
+
+      toast.className = `${bgClass} px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // =========================================================================
+    // 4. NAVIGASI TAB PANEL KIRI
+    // =========================================================================
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+      document.getElementById(tabId).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('bg-white', 'text-blue-600', 'shadow-sm', 'border', 'border-slate-200/80');
+        btn.classList.add('text-slate-600');
+      });
+
+      const activeBtn = document.getElementById('btn-' + tabId);
+      activeBtn.classList.add('bg-white', 'text-blue-600', 'shadow-sm', 'border', 'border-slate-200/80');
+      activeBtn.classList.remove('text-slate-600');
+    }
+
+    // =========================================================================
+    // 5. PENGATURAN KOP, TANDA TANGAN & LOGO
+    // =========================================================================
+    function onPaperSizeChange() {
+      const paper = document.getElementById('paper-size').value;
+      const cardsSelect = document.getElementById('cards-per-page');
+      // Otomatis sarankan 8 kartu untuk A4 dan 10 kartu untuk F4
+      if (paper === 'f4' && cardsSelect.value === '8') {
+        cardsSelect.value = '10';
+      } else if (paper === 'a4' && cardsSelect.value === '10') {
+        cardsSelect.value = '8';
+      }
+      updateSettings();
+    }
+
+    function updateSettings() {
+      state.paperSize = document.getElementById('paper-size').value;
+      state.cardsPerPage = parseInt(document.getElementById('cards-per-page').value, 10);
+      state.showCutGuides = document.getElementById('toggle-cut-guides').checked;
+      state.kopLine1 = document.getElementById('kop-line1').value;
+      state.kopLine2 = document.getElementById('kop-line2').value;
+      state.kopLine3 = document.getElementById('kop-line3').value;
+      state.kopLine4 = document.getElementById('kop-line4').value;
+      state.ttdDate = document.getElementById('ttd-date').value;
+      state.ttdRole = document.getElementById('ttd-role').value;
+      state.ttdName = document.getElementById('ttd-name').value;
+      state.ttdNip = document.getElementById('ttd-nip').value;
+
+      renderCards();
+    }
+
+    function updateLogoSize(val) {
+      state.logoSize = parseFloat(val);
+      document.getElementById('logo-size-label').textContent = val + ' mm';
+      renderCards();
+    }
+
+    function renderLogoContent(logoData) {
+      if (!logoData) return '';
+      if (logoData.trim().startsWith('<svg')) {
+        return logoData;
+      }
+      return `<img src="${logoData}" alt="Logo" class="w-full h-full object-contain" />`;
+    }
+
+    function setLogo(side, content) {
+      if (side === 'left') {
+        state.logoLeft = content;
+      } else {
+        state.logoRight = content;
+      }
+      updateLogoPreviewsInPanel();
+      renderCards();
+    }
+
+    function updateLogoPreviewsInPanel() {
+      const leftBox = document.getElementById('preview-box-left');
+      const rightBox = document.getElementById('preview-box-right');
+
+      leftBox.innerHTML = state.logoLeft
+        ? renderLogoContent(state.logoLeft)
+        : `<span class="text-[10px] text-slate-400 text-center">Kosong</span>`;
+
+      rightBox.innerHTML = state.logoRight
+        ? renderLogoContent(state.logoRight)
+        : `<span class="text-[10px] text-slate-400 text-center">Kosong</span>`;
+    }
+
+    function initLogoTemplatesUI() {
+      const leftGrid = document.getElementById('templates-left');
+      const rightGrid = document.getElementById('templates-right');
+      const modalGrid = document.getElementById('modal-templates-grid');
+
+      const buildGridHtml = (targetSide) => LOGO_TEMPLATES.map(tpl => `
+        <button type="button" onclick="selectTemplateLogo('${targetSide}', '${tpl.id}')" title="${tpl.name}"
+          class="p-2 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 bg-white flex flex-col items-center justify-center gap-1 transition cursor-pointer">
+          <div class="w-9 h-9">${tpl.svg}</div>
+          <span class="text-[9px] font-medium text-slate-600 truncate w-full text-center">${tpl.name.split(' ')[0]}</span>
+        </button>
+      `).join('');
+
+      leftGrid.innerHTML = buildGridHtml('left');
+      rightGrid.innerHTML = buildGridHtml('right');
+      modalGrid.innerHTML = buildGridHtml('modal');
+      updateLogoPreviewsInPanel();
+    }
+
+    function selectTemplateLogo(targetSide, tplId) {
+      const tpl = LOGO_TEMPLATES.find(t => t.id === tplId);
+      if (!tpl) return;
+      const side = targetSide === 'modal' ? state.activeModalSide : targetSide;
+      setLogo(side, tpl.svg);
+      showToast(`Logo ${side === 'left' ? 'kiri' : 'kanan'} diperbarui`);
+    }
+
+    function handleLogoUpload(event, side) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        setLogo(side, e.target.result);
+        showToast(`Logo ${side === 'left' ? 'kiri' : 'kanan'} berhasil diunggah`);
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    // Modal Logo Interaktif saat mengklik kartu langsung
+    function openLogoModal(side) {
+      state.activeModalSide = side;
+      document.getElementById('logo-modal-title').textContent =
+        side === 'left' ? 'Atur Logo Kiri Kartu' : 'Atur Logo Kanan Kartu';
+      const modal = document.getElementById('logo-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeLogoModal() {
+      const modal = document.getElementById('logo-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleModalLogoUpload(event) {
+      handleLogoUpload(event, state.activeModalSide);
+      closeLogoModal();
+    }
+
+    function removeModalLogo() {
+      setLogo(state.activeModalSide, '');
+      closeLogoModal();
+      showToast('Logo dikosongkan', 'info');
+    }
+
+    // Upload Scan Tanda Tangan / Stempel
+    function handleSignatureUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        state.ttdImage = e.target.result;
+        document.getElementById('btn-clear-ttd').classList.remove('hidden');
+        document.getElementById('ttd-scale-control').classList.remove('hidden');
+        renderCards();
+        showToast('Gambar TTD / Stempel ditambahkan');
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    function updateSignatureSize(val) {
+      state.ttdSize = parseFloat(val);
+      document.getElementById('ttd-size-label').textContent = val + ' mm';
+      renderCards();
+    }
+
+    function clearSignature() {
+      state.ttdImage = '';
+      document.getElementById('btn-clear-ttd').classList.add('hidden');
+      document.getElementById('ttd-scale-control').classList.add('hidden');
+      renderCards();
+      showToast('Gambar TTD / Stempel dihapus', 'info');
+    }
+
+    // =========================================================================
+    // 6. MANAJEMEN DATA PESERTA & IMPORT/EXPORT EXCEL
+    // =========================================================================
+    function renderParticipantsList() {
+      const container = document.getElementById('participants-list-container');
+      const countBadge = document.getElementById('badge-total-peserta');
+      const listCount = document.getElementById('list-count');
+
+      const total = state.participants.length;
+      if (countBadge) countBadge.textContent = `${total} Peserta`;
+      if (listCount) listCount.textContent = total;
+
+      if (total === 0) {
+        container.innerHTML = `
+          <div class="text-center py-8 px-4 border border-dashed border-slate-300 rounded-xl bg-slate-50">
+            <p class="text-xs font-medium text-slate-500">Belum ada data peserta.</p>
+            <p class="text-[11px] text-slate-400 mt-1">Silakan tambah manual atau upload file Excel.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.participants.map((p, idx) => `
+        <div class="p-3 rounded-xl border border-slate-200 bg-white hover:border-blue-300 transition flex items-start justify-between gap-2 shadow-2xs">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">#${idx + 1}</span>
+              <span class="text-[11px] font-semibold text-blue-700 truncate">${escapeHtml(p.noPeserta)}</span>
+              ${p.kelas ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80">Kls ${escapeHtml(p.kelas)}</span>` : ''}
+            </div>
+            <p class="text-xs font-bold text-slate-900 truncate mt-1">${escapeHtml(p.nama)}</p>
+            <p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.ttl)}</p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="openEditModal(${idx})" title="Edit Peserta" class="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+            </button>
+            <button onclick="deleteParticipant(${idx})" title="Hapus Peserta" class="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 transition cursor-pointer">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function addParticipant() {
+      const noInput = document.getElementById('new-no-peserta');
+      const kelasInput = document.getElementById('new-kelas');
+      const namaInput = document.getElementById('new-nama');
+      const ttlInput = document.getElementById('new-ttl');
+
+      const noPeserta = noInput.value.trim();
+      const kelas = kelasInput.value.trim();
+      const nama = namaInput.value.trim();
+      const ttl = ttlInput.value.trim();
+
+      if (!noPeserta || !nama) {
+        showToast('No. Peserta dan Nama wajib diisi!', 'error');
+        return;
+      }
+
+      state.participants.push({
+        noPeserta,
+        kelas: kelas || '-',
+        nama: nama.toUpperCase(),
+        ttl: ttl || '-'
+      });
+
+      noInput.value = '';
+      kelasInput.value = '';
+      namaInput.value = '';
+      ttlInput.value = '';
+
+      renderParticipantsList();
+      renderCards();
+      showToast('Peserta berhasil ditambahkan');
+    }
+
+    function openEditModal(index) {
+      const p = state.participants[index];
+      if (!p) return;
+      document.getElementById('edit-index').value = index;
+      document.getElementById('edit-no-peserta').value = p.noPeserta;
+      document.getElementById('edit-kelas').value = p.kelas || '';
+      document.getElementById('edit-nama').value = p.nama;
+      document.getElementById('edit-ttl').value = p.ttl;
+
+      const modal = document.getElementById('edit-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeEditModal() {
+      const modal = document.getElementById('edit-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveEditParticipant() {
+      const index = parseInt(document.getElementById('edit-index').value, 10);
+      const noPeserta = document.getElementById('edit-no-peserta').value.trim();
+      const kelas = document.getElementById('edit-kelas').value.trim();
+      const nama = document.getElementById('edit-nama').value.trim();
+      const ttl = document.getElementById('edit-ttl').value.trim();
+
+      if (!noPeserta || !nama) {
+        showToast('No. Peserta dan Nama tidak boleh kosong!', 'error');
+        return;
+      }
+
+      state.participants[index] = {
+        noPeserta,
+        kelas: kelas || '-',
+        nama: nama.toUpperCase(),
+        ttl: ttl || '-'
+      };
+
+      closeEditModal();
+      renderParticipantsList();
+      renderCards();
+      showToast('Data peserta diperbarui');
+    }
+
+    function deleteParticipant(index) {
+      state.participants.splice(index, 1);
+      renderParticipantsList();
+      renderCards();
+      showToast('Peserta dihapus', 'info');
+    }
+
+    function clearAllParticipants() {
+      if (state.participants.length === 0) return;
+      state.participants = [];
+      renderParticipantsList();
+      renderCards();
+      showToast('Semua data peserta dikosongkan', 'info');
+    }
+
+    function downloadExcelTemplate() {
+      if (typeof XLSX === 'undefined') {
+        showToast('Library Excel sedang dimuat, coba sesaat lagi.', 'error');
+        return;
+      }
+
+      const templateRows = [
+        {
+          'No. Peserta': '3126757592',
+          'Kelas': 'VI',
+          'Nama': 'AGNI DWI ASSYILLA',
+          'Tmp & Tanggal Lahir': 'Bojonegoro, 8 Oktober 2012'
+        },
+        {
+          'No. Peserta': '3126757593',
+          'Kelas': 'VI',
+          'Nama': 'AHMAD FAUZAN RAMADHANI',
+          'Tmp & Tanggal Lahir': 'Bojonegoro, 14 Maret 2013'
+        },
+        {
+          'No. Peserta': '3126757594',
+          'Kelas': 'VI',
+          'Nama': 'AISYAH PUTRI SALSABILA',
+          'Tmp & Tanggal Lahir': 'Tuban, 22 Juli 2012'
+        }
+      ];
+
+      const worksheet = XLSX.utils.json_to_sheet(templateRows);
+      worksheet['!cols'] = [
+        { wch: 18 },
+        { wch: 10 },
+        { wch: 32 },
+        { wch: 30 }
+      ];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Data Peserta');
+      XLSX.writeFile(workbook, 'Template_Kartu_Asesmen.xlsx');
+      showToast('Template Excel berhasil diunduh!');
+    }
+
+    function handleExcelUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      if (typeof XLSX === 'undefined') {
+        showToast('Library Excel belum siap, periksa koneksi internet.', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+          if (!rows || rows.length === 0) {
+            showToast('File Excel kosong atau format tidak sesuai!', 'error');
+            return;
+          }
+
+          const imported = [];
+          rows.forEach(row => {
+            const normalized = {};
+            Object.keys(row).forEach(k => {
+              normalized[k.toLowerCase().trim()] = String(row[k]).trim();
+            });
+
+            const noPeserta =
+              normalized['no. peserta'] ||
+              normalized['no peserta'] ||
+              normalized['nomor peserta'] ||
+              normalized['nopeserta'] ||
+              normalized['no'] ||
+              '';
+
+            const kelas =
+              normalized['kelas'] ||
+              normalized['kls'] ||
+              normalized['rombel'] ||
+              '';
+
+            const nama =
+              normalized['nama'] ||
+              normalized['nama lengkap'] ||
+              normalized['nama peserta'] ||
+              normalized['nama siswa'] ||
+              '';
+
+            const ttl =
+              normalized['tmp & tanggal lahir'] ||
+              normalized['tempat & tanggal lahir'] ||
+              normalized['tempat tanggal lahir'] ||
+              normalized['ttl'] ||
+              '';
+
+            if (noPeserta || nama) {
+              imported.push({
+                noPeserta: noPeserta || '-',
+                kelas: kelas || '-',
+                nama: (nama || '-').toUpperCase(),
+                ttl: ttl || '-'
+              });
+            }
+          });
+
+          if (imported.length === 0) {
+            showToast('Kolom Excel tidak dikenali. Gunakan Template Excel yang tersedia.', 'error');
+            return;
+          }
+
+          state.participants = imported;
+          renderParticipantsList();
+          renderCards();
+          showToast(`Berhasil mengimpor ${imported.length} data peserta!`);
+        } catch (err) {
+          console.error(err);
+          showToast('Gagal membaca file Excel. Pastikan file tidak rusak.', 'error');
+        }
+      };
+
+      reader.readAsArrayBuffer(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 7. RENDER KARTU & HALAMAN CETAK (UKURAN STANDAR KTP: 85.6mm x 53.98mm)
+    // =========================================================================
+    function createSingleCardHtml(participant) {
+      const logoDim = state.logoSize;
+      const wrapperClass = state.showCutGuides ? 'cut-guide-wrapper' : 'no-cut-guide-wrapper';
+
+      // Slot Logo Kiri (ukuran mm presisi)
+      const leftLogoHtml = state.logoLeft
+        ? `<div onclick="openLogoModal('left')" title="Klik untuk ganti Logo Kiri" class="logo-slot-interactive shrink-0 flex items-center justify-center rounded" style="width:${logoDim}mm; height:${logoDim}mm;">
+             ${renderLogoContent(state.logoLeft)}
+           </div>`
+        : `<div onclick="openLogoModal('left')" title="Klik untuk tambah Logo Kiri" class="logo-slot-interactive logo-empty-placeholder shrink-0 flex items-center justify-center border border-dashed border-slate-300 rounded text-[7px] text-slate-400 text-center leading-tight px-0.5" style="width:${logoDim}mm; height:${logoDim}mm;">
+             + Kiri
+           </div>`;
+
+      // Slot Logo Kanan (ukuran mm presisi)
+      const rightLogoHtml = state.logoRight
+        ? `<div onclick="openLogoModal('right')" title="Klik untuk ganti Logo Kanan" class="logo-slot-interactive shrink-0 flex items-center justify-center rounded" style="width:${logoDim}mm; height:${logoDim}mm;">
+             ${renderLogoContent(state.logoRight)}
+           </div>`
+        : `<div onclick="openLogoModal('right')" title="Klik untuk tambah Logo Kanan" class="logo-slot-interactive logo-empty-placeholder shrink-0 flex items-center justify-center border border-dashed border-slate-300 rounded text-[7px] text-slate-400 text-center leading-tight px-0.5" style="width:${logoDim}mm; height:${logoDim}mm;">
+             + Kanan
+           </div>`;
+
+      // Scan TTD / Stempel proporsional menyatu dengan blok baris tempat/tanggal sampai NIP KS
+      const signatureOverlayHtml = state.ttdImage
+        ? `<img src="${state.ttdImage}" alt="TTD" style="height: ${state.ttdSize}mm; max-width: 100%;" class="object-contain pointer-events-none select-none opacity-95 mix-blend-multiply" />`
+        : '';
+
+      return `
+        <div class="${wrapperClass}">
+          <div class="exam-card-ktp card-font">
+            <!-- BAGIAN KOP / HEADER KARTU (Proporsi KTP 85.6 x 53.98 mm) -->
+            <div class="exam-card-header-box">
+              ${leftLogoHtml}
+
+              <div class="flex-1 text-center leading-[1.12] overflow-hidden">
+                <div class="font-bold uppercase tracking-tight text-[6.1pt] truncate min-h-[2.2mm]">
+                  ${escapeHtml(state.kopLine1)}
+                </div>
+                <div class="font-bold uppercase mt-[0.25mm] text-[7.2pt] truncate min-h-[2.5mm]">
+                  ${escapeHtml(state.kopLine2)}
+                </div>
+                <div class="font-bold uppercase mt-[0.2mm] text-[7.2pt] truncate min-h-[2.5mm]">
+                  ${escapeHtml(state.kopLine3)}
+                </div>
+                <div class="font-bold uppercase mt-[0.2mm] text-[6.5pt] truncate min-h-[2.3mm]">
+                  ${escapeHtml(state.kopLine4)}
+                </div>
+              </div>
+
+              ${rightLogoHtml}
+            </div>
+
+            <!-- BAGIAN ISI DATA & PENGESAHAN -->
+            <div class="exam-card-body-box">
+              <!-- Tabel Data Siswa Rata Kiri dengan Titik Dua Sejajar (Kompak 4 Baris) -->
+              <table class="w-full border-collapse text-[7pt] leading-[1.1]">
+                <tbody>
+                  <tr>
+                    <td style="width: 23.5mm;" class="align-top py-[0.1mm] whitespace-nowrap">No. Peserta</td>
+                    <td style="width: 2mm;" class="align-top py-[0.1mm]">:</td>
+                    <td class="align-top py-[0.1mm] truncate">${escapeHtml(participant.noPeserta)}</td>
+                  </tr>
+                  <tr>
+                    <td class="align-top py-[0.1mm] whitespace-nowrap">Nama</td>
+                    <td class="align-top py-[0.1mm]">:</td>
+                    <td class="align-top py-[0.1mm] font-bold uppercase leading-[1.08] truncate">${escapeHtml(participant.nama)}</td>
+                  </tr>
+                  <tr>
+                    <td class="align-top py-[0.1mm] whitespace-nowrap">Tmp &amp; Tanggal Lahir</td>
+                    <td class="align-top py-[0.1mm]">:</td>
+                    <td class="align-top py-[0.1mm] truncate">${escapeHtml(participant.ttl)}</td>
+                  </tr>
+                  <tr>
+                    <td class="align-top py-[0.1mm] whitespace-nowrap">Kelas</td>
+                    <td class="align-top py-[0.1mm]">:</td>
+                    <td class="align-top py-[0.1mm] truncate">${escapeHtml(participant.kelas || '-')}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <!-- Bagian Tanda Tangan di Kanan Bawah (Kompak agar 5 Baris Muat di F4) -->
+              <div class="flex justify-end mt-[0.2mm]">
+                <div style="width: 66%;" class="relative text-[6.7pt] leading-[1.08]">
+                  ${state.ttdImage ? `
+                    <div class="absolute inset-x-0 top-[0.3mm] bottom-0 flex items-center justify-start pl-[2mm] z-10 pointer-events-none">
+                      ${signatureOverlayHtml}
+                    </div>
+                  ` : ''}
+                  <div class="relative z-0">
+                    <div class="truncate min-h-[2.3mm]">${escapeHtml(state.ttdDate)}</div>
+                    <div class="truncate min-h-[2.3mm]">${escapeHtml(state.ttdRole)}</div>
+                    <div style="height: 3.1mm;"></div>
+                    <div class="font-bold underline truncate min-h-[2.3mm]">${escapeHtml(state.ttdName)}</div>
+                    <div class="truncate min-h-[2.3mm]">${escapeHtml(state.ttdNip)}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCards() {
+      const wrapper = document.getElementById('print-pages-wrapper');
+      const pageSummary = document.getElementById('page-summary-info');
+
+      if (state.participants.length === 0) {
+        const sampleParticipant = {
+          noPeserta: '0000000000',
+          kelas: 'VI',
+          nama: 'CONTOH NAMA PESERTA',
+          ttl: 'Tempat, Tanggal Lahir'
+        };
+        const sheetClass = state.paperSize === 'f4' ? 'sheet-f4' : 'sheet-a4';
+        wrapper.innerHTML = `
+          <div class="no-print max-w-[215mm] mx-auto mb-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-800">
+            <span><strong>Mode Preview Desain:</strong> Menampilkan contoh kartu karena data peserta belum diisi. Buka tab <strong>3. Data & Excel</strong> untuk mengisi data siswa.</span>
+          </div>
+          <div class="print-sheet ${sheetClass}">
+            <div class="grid grid-cols-2 justify-items-center gap-x-[4mm] gap-y-[2.5mm]">
+              ${createSingleCardHtml(sampleParticipant)}
+            </div>
+          </div>
+        `;
+        pageSummary.textContent = 'Preview Desain (0 Peserta)';
+        return;
+      }
+
+      const perPage = state.cardsPerPage;
+      const totalPages = Math.ceil(state.participants.length / perPage);
+      pageSummary.textContent = `Total: ${totalPages} Halaman (${state.participants.length} Kartu KTP)`;
+
+      const sheetClass = state.paperSize === 'f4' ? 'sheet-f4' : 'sheet-a4';
+      const rowGapClass = perPage === 10 ? 'gap-y-[1.8mm]' : 'gap-y-[2.5mm]';
+
+      let pagesHtml = '';
+      for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+        const chunk = state.participants.slice(pageIdx * perPage, (pageIdx + 1) * perPage);
+        const cardsHtml = chunk.map(p => createSingleCardHtml(p)).join('');
+
+        pagesHtml += `
+          <div class="print-sheet ${sheetClass}">
+            <div class="grid grid-cols-2 justify-items-center gap-x-[4mm] ${rowGapClass}">
+              ${cardsHtml}
+            </div>
+          </div>
+        `;
+      }
+
+      wrapper.innerHTML = pagesHtml;
+    }
+
+    // =========================================================================
+    // 8. INISIALISASI APLIKASI SAAT HALAMAN DIMUAT
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initLogoTemplatesUI();
+      renderParticipantsList();
+      renderCards();
+    });
+  </script>
+</body>
+</html>
